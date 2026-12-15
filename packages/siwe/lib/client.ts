@@ -1,6 +1,7 @@
 import {
   ParsedMessage,
   classifyAddressCase,
+  isValidISO8601Date,
   parseIntegerNumber,
   toChecksumAddress,
 } from '@signinwithethereum/siwe-parser'
@@ -31,6 +32,98 @@ function wrapError(e: unknown, fallbackType: SiweErrorType): SiweError {
     undefined,
     e instanceof Error ? e.message : String(e),
   )
+}
+
+interface Timestamp {
+  text: string
+  milliseconds: number
+  remainder: string
+}
+
+function parseTimestamp(field: string, value: unknown): Timestamp {
+  if (typeof value === 'string' && isValidISO8601Date(value)) {
+    const milliseconds = Date.parse(value)
+    if (Number.isFinite(milliseconds)) {
+      // RFC 3339 permits more fractional digits than Date retains.
+      const remainder = /\.\d{3}(\d+)/.exec(value)?.[1] ?? ''
+      return { text: value, milliseconds, remainder }
+    }
+  }
+  throw new SiweError(
+    SiweErrorType.INVALID_TIME_FORMAT,
+    `valid RFC 3339 ${field}`,
+    typeof value === 'string' ? value : typeof value,
+  )
+}
+
+function before(a: Timestamp, b: Timestamp): boolean {
+  if (a.milliseconds !== b.milliseconds) return a.milliseconds < b.milliseconds
+  const width = Math.max(a.remainder.length, b.remainder.length)
+  return a.remainder.padEnd(width, '0') < b.remainder.padEnd(width, '0')
+}
+
+function checkTimes(message: SiweMessage, time: string | undefined): void {
+  const now = parseTimestamp(
+    'time',
+    time === undefined ? new Date().toISOString() : time,
+  )
+  parseTimestamp('issuedAt', message.issuedAt)
+  const expires =
+    message.expirationTime === undefined
+      ? undefined
+      : parseTimestamp('expirationTime', message.expirationTime)
+  const start =
+    message.notBefore === undefined
+      ? undefined
+      : parseTimestamp('notBefore', message.notBefore)
+
+  if (expires && !before(now, expires)) {
+    throw new SiweError(
+      SiweErrorType.EXPIRED_MESSAGE,
+      `${now.text} < ${expires.text}`,
+      `${now.text} >= ${expires.text}`,
+    )
+  }
+  if (start && before(now, start)) {
+    throw new SiweError(
+      SiweErrorType.NOT_YET_VALID_MESSAGE,
+      `${now.text} >= ${start.text}`,
+      `${now.text} < ${start.text}`,
+    )
+  }
+}
+
+// A valid serialization must have the same field boundaries as the input.
+function fieldMismatch(
+  message: SiweMessage,
+  parsed: ParsedMessage,
+): SiweError | undefined {
+  for (const field of ['issuedAt', 'expirationTime', 'notBefore'] as const) {
+    if (message[field] !== parsed[field]) {
+      return new SiweError(SiweErrorType.INVALID_TIME_FORMAT, field)
+    }
+  }
+  for (const field of [
+    'scheme',
+    'domain',
+    'address',
+    'statement',
+    'uri',
+    'version',
+    'chainId',
+    'nonce',
+    'requestId',
+  ] as const) {
+    if (message[field] !== parsed[field]) {
+      return new SiweError(SiweErrorType.MALFORMED_MESSAGE, field)
+    }
+  }
+  if (
+    message.resources?.length !== parsed.resources?.length ||
+    parsed.resources?.some((uri, i) => uri !== message.resources?.[i])
+  ) {
+    return new SiweError(SiweErrorType.MALFORMED_MESSAGE, 'resources')
+  }
 }
 
 /**
@@ -118,8 +211,7 @@ export class SiweMessage {
 
   /**
    * Creates a parsed Sign in with Ethereum Message (EIP-4361) object from a
-   * string or an object. If a string is used an ABNF parser is called to
-   * validate the parameter, otherwise the fields are attributed.
+   * string or an object. Both forms are validated against the SIWE grammar.
    * @param param {string | SiweMessage} Sign message as a string or an object.
    */
   constructor(param: string | Partial<SiweMessage>) {
@@ -142,7 +234,7 @@ export class SiweMessage {
       this.resources = parsedMessage.resources
     } else {
       this.warnings = []
-      this.scheme = param?.scheme
+      this.scheme = param?.scheme ?? undefined
       this.domain = param.domain
       this.address = param.address
       this.statement = param?.statement
@@ -218,6 +310,8 @@ export class SiweMessage {
       }
       /* the message object is valid or parsing its stringified value will throw */
       const roundTrip = new ParsedMessage(this.prepareMessage())
+      const mismatch = fieldMismatch(this, roundTrip)
+      if (mismatch) throw mismatch
       this.warnings.push(...roundTrip.warnings)
     }
   }
@@ -468,63 +562,30 @@ export class SiweMessage {
       })
     }
 
-    /** Check time or now */
-    const checkTime = new Date(time || new Date())
-
-    /** Reject invalid time values that would silently disable temporal checks */
-    if (isNaN(checkTime.getTime())) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(
-          SiweErrorType.INVALID_TIME_FORMAT,
-          'valid ISO 8601 datetime',
-          String(time),
-        ),
-      })
-    }
-
-    /** Message not expired */
-    if (this.expirationTime) {
-      const expirationDate = new Date(this.expirationTime)
-      if (checkTime.getTime() >= expirationDate.getTime()) {
-        return fail({
-          success: false,
-          data: this,
-          error: new SiweError(
-            SiweErrorType.EXPIRED_MESSAGE,
-            `${checkTime.toISOString()} < ${expirationDate.toISOString()}`,
-            `${checkTime.toISOString()} >= ${expirationDate.toISOString()}`,
-          ),
-        })
-      }
-    }
-
-    /** Message is valid already */
-    if (this.notBefore) {
-      const notBefore = new Date(this.notBefore)
-      if (checkTime.getTime() < notBefore.getTime()) {
-        return fail({
-          success: false,
-          data: this,
-          error: new SiweError(
-            SiweErrorType.NOT_YET_VALID_MESSAGE,
-            `${checkTime.toISOString()} >= ${notBefore.toISOString()}`,
-            `${checkTime.toISOString()} < ${notBefore.toISOString()}`,
-          ),
-        })
-      }
-    }
-
+    // Instances can be restored or changed after construction. Validate before
+    // either signature backend or a caller-provided fallback sees the message.
     let EIP4361Message: string
+    let parsed: ParsedMessage
     try {
+      checkTimes(this, time)
       EIP4361Message = this.prepareMessage()
+      parsed = new ParsedMessage(EIP4361Message)
+      const mismatch = fieldMismatch(this, parsed)
+      if (mismatch) throw mismatch
     } catch (e) {
       return fail({
         success: false,
         data: this,
         error: wrapError(e, SiweErrorType.MALFORMED_MESSAGE),
       })
+    }
+
+    // The returned data is the caller's instance. Do not mark changed fields
+    // as verified if the caller changed them while a wallet check was pending.
+    const finish = (result: SiweResponse): SiweResponse => {
+      if (!result.success) return fail(result)
+      const error = fieldMismatch(this, parsed)
+      return error ? fail({ success: false, data: this, error }) : result
     }
 
     /** Recover address from signature */
@@ -537,11 +598,19 @@ export class SiweMessage {
 
     /** Match signature with message's address (case-insensitive: the message
      * may carry an unchecksummed address, while recovery returns checksummed) */
-    if (addr && addr.toLowerCase() === this.address.toLowerCase()) {
-      return { success: true, data: this }
+    if (addr && addr.toLowerCase() === parsed.address.toLowerCase()) {
+      return finish({ success: true, data: this })
     }
 
-    const EIP1271Promise = checkContractWalletSignature(this, signature, config)
+    const EIP1271Promise = checkContractWalletSignature(
+      {
+        address: parsed.address,
+        chainId: parsed.chainId,
+        prepareMessage: () => EIP4361Message,
+      },
+      signature,
+      config,
+    )
       .then((isValid): SiweResponse => {
         if (!isValid) {
           return {
@@ -550,7 +619,7 @@ export class SiweMessage {
             error: new SiweError(
               SiweErrorType.INVALID_SIGNATURE,
               addr,
-              `Resolved address to be ${this.address}`,
+              `Resolved address to be ${parsed.address}`,
             ),
           }
         }
@@ -563,7 +632,7 @@ export class SiweMessage {
             data: this,
             error: new SiweError(
               SiweErrorType.INVALID_SIGNATURE_CHAIN_ID,
-              String(this.chainId),
+              String(parsed.chainId),
               error.message,
             ),
           }
@@ -583,15 +652,6 @@ export class SiweMessage {
         ?.catch((res: SiweResponse) => res),
     ])
 
-    if (fallbackResponse) {
-      if (fallbackResponse.success) {
-        return fallbackResponse
-      }
-      return fail(fallbackResponse)
-    }
-    if (EIP1271Response.success) {
-      return EIP1271Response
-    }
-    return fail(EIP1271Response)
+    return finish(fallbackResponse ?? EIP1271Response)
   }
 }

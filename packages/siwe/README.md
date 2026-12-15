@@ -25,10 +25,14 @@ npm install ethers  # v5 or v6
 ## Quick Start
 
 ```ts
-import { SiweMessage, configure, createConfig } from '@signinwithethereum/siwe'
+import { SiweMessage, configure, createConfig, generateNonce } from '@signinwithethereum/siwe'
 
 // One-time setup — auto-detects viem or ethers
 configure(await createConfig('https://eth.llamarpc.com'))
+
+// Generate a fresh challenge on the server and store it with a short expiry.
+const nonce = generateNonce()
+await saveChallenge(nonce) // application-provided storage
 
 // Create a message
 const message = new SiweMessage({
@@ -38,18 +42,22 @@ const message = new SiweMessage({
   uri: 'https://example.com',
   version: '1',
   chainId: 1,
-  nonce: 'abc12345defg78901',
+  nonce,
   issuedAt: new Date().toISOString(),
 })
 
 // Get the EIP-4361 string to sign
 const messageString = message.prepareMessage()
 
-// Verify a signature (after signing on the client)
-const { success, data, error } = await message.verify(
-  { signature, domain: 'example.com', nonce: message.nonce },
+// On the server, parse the signed string and load the expected nonce from storage.
+const signed = new SiweMessage(messageString)
+const expectedNonce = await loadChallenge()
+const { success, data, error } = await signed.verify(
+  { signature, domain: 'example.com', nonce: expectedNonce },
   { suppressExceptions: true },
 )
+// Atomically consume the unexpired nonce before granting a session.
+if (!success || !(await consumeChallenge(expectedNonce))) throw new Error('Sign-in failed')
 ```
 
 ## Configuration
@@ -120,6 +128,8 @@ Returns the EIP-4361 formatted message string, ready for EIP-191 signing.
 
 Verifies a signed message. Returns `{ success, data, error }`.
 
+Use the original signed string on the server and keep the message unchanged during verification. The verifier requires a valid `issuedAt`, checks each optional time bound when supplied, and rejects invalid timestamps with `INVALID_TIME_FORMAT`. Timestamps must be RFC 3339 strings representable by JavaScript Date. Leap seconds are unsupported. The start is inclusive and expiration is exclusive. Enforce any maximum proof age and session lifetime on the server.
+
 **`params` (VerifyParams):**
 
 | Field | Required | Description |
@@ -131,7 +141,7 @@ Verifies a signed message. Returns `{ success, data, error }`.
 | `uri` | no | Expected URI (required in strict mode) |
 | `chainId` | no | Expected chain ID (required in strict mode) |
 | `requestId` | no | Expected request ID |
-| `time` | no | ISO 8601 time to check against (defaults to now) |
+| `time` | no | Trusted RFC 3339 time to check against (defaults to now) |
 
 **`opts` (VerifyOpts):**
 

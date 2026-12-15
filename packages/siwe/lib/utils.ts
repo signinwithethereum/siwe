@@ -13,7 +13,7 @@ import { SiweError, SiweErrorType } from './types'
  * @returns {Promise<boolean>} Whether the signature is valid for the contract wallet.
  */
 export const checkContractWalletSignature = async (
-  message: SiweMessage,
+  message: Pick<SiweMessage, 'address' | 'chainId' | 'prepareMessage'>,
   signature: string,
   config?: SiweConfig,
 ): Promise<boolean> => {

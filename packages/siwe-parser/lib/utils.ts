@@ -52,12 +52,14 @@ export const parseIntegerNumber = (number: string): number => {
 }
 
 const ISO8601 =
-  /^(?<date>[0-9]{4}-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01]))[Tt]([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)(\.[0-9]+)?(([Zz])|([+-]([01][0-9]|2[0-3]):[0-5][0-9]))$/
+  /^(?<date>[0-9]{4}-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01]))[Tt]([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(\.[0-9]+)?(([Zz])|([+-]([01][0-9]|2[0-3]):[0-5][0-9]))$/
 
 export const isValidISO8601Date = (inputDate: string): boolean => {
+  // Only accept instants the runtime can compare. Date cannot represent leap seconds.
+  if (typeof inputDate !== 'string') return false
   const inputMatch = ISO8601.exec(inputDate)
 
-  if (!inputMatch) {
+  if (!inputMatch || !Number.isFinite(Date.parse(inputDate))) {
     return false
   }
 

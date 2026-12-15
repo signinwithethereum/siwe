@@ -23,7 +23,7 @@ export interface VerifyParams {
   /** System-specific identifier referring to the sign-in request. */
   requestId?: string
 
-  /**ISO 8601 datetime string of the current time. */
+  /** Trusted RFC 3339 verification time. Omit to use the current time. */
   time?: string
 }
 
@@ -162,7 +162,7 @@ export enum SiweErrorType {
   /** EIP-1271 verification was attempted with a provider/client on the wrong chain. */
   INVALID_SIGNATURE_CHAIN_ID = 'Contract wallet verification provider chain does not match message chain ID.',
 
-  /** `expirationTime`, `notBefore` or `issuedAt` not compliant to ISO-8601. */
+  /** Invalid or unsupported message timestamp or verification time. */
   INVALID_TIME_FORMAT = 'Invalid time format.',
 
   /** `version` is not 1. */
