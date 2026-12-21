@@ -5,15 +5,13 @@ This policy covers the TypeScript packages `@signinwithethereum/siwe` and
 
 ## Report a vulnerability
 
+[Report a vulnerability privately on GitHub](https://github.com/signinwithethereum/siwe/security/advisories/new).
 Please keep vulnerability details out of public issues, discussions, and pull
 requests.
 
-1. Open the [Security tab](https://github.com/signinwithethereum/siwe/security).
-   If **Report a vulnerability** is available, use it to submit a private report.
-2. If the option is missing or you can't use GitHub, use the
-   [SIWE contact form](https://siwe.xyz/contact) to request a private reporting
-   channel. Include only the repository name and a reply address. Wait for a
-   maintainer to respond before sharing details.
+If you can't use GitHub, email [contact@siwe.xyz](mailto:contact@siwe.xyz)
+with the subject `[Security] siwe`. Include a brief summary and ask for a
+private channel before sending sensitive details.
 
 ## What to include in a private report
 
