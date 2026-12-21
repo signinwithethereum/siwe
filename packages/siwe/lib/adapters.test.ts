@@ -483,6 +483,7 @@ describe('ethers adapter EIP-6492 support', () => {
   test('non-EIP-6492 signatures use standard ERC-1271 path (not validator bytecode)', async () => {
     let callDataUsed: string | null = null
     const mockProvider = {
+      _isProvider: true, // ethers v5 checks this marker when constructing a Contract
       getNetwork: async () => ({ chainId: 1n }),
       // ethers Contract internally uses provider.call for readContract,
       // so we capture the call data to verify it's NOT the EIP-6492 validator

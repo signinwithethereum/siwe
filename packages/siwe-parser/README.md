@@ -48,6 +48,8 @@ isEIP55Address('0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B') // true
 isValidISO8601Date('2024-01-01T00:00:00Z') // true
 ```
 
+Timestamps must be valid RFC 3339 strings representable by JavaScript `Date`. The parser rejects unsupported leap seconds and invalid calendar dates.
+
 ## Parsed Fields
 
 | Field            | Type       | Required |

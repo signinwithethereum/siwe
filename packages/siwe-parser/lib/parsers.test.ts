@@ -49,3 +49,19 @@ describe('Successfully fails with ABNF Client', () => {
     },
   )
 })
+
+describe('timestamp semantics', () => {
+  const example = parsingPositive['no optional fields except statement'].message
+  test.each(['Issued At', 'Expiration Time', 'Not Before'])(
+    'rejects unrepresentable %s',
+    (field) => {
+      const prefix = example.split('Issued At: ')[0]
+      const issued =
+        field === 'Issued At' ? '' : 'Issued At: 2016-12-31T23:59:59Z\n'
+      expect(
+        () =>
+          new ParsedMessage(`${prefix}${issued}${field}: 2016-12-31T23:59:60Z`),
+      ).toThrow(/date time semantics/)
+    },
+  )
+})
