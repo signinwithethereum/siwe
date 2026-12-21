@@ -1,5 +1,14 @@
 # @signinwithethereum/siwe
 
+## 4.2.2
+
+### Patch Changes
+
+- [#19](https://github.com/signinwithethereum/siwe/pull/19) [`b95a607`](https://github.com/signinwithethereum/siwe/commit/b95a607a1fb1c5dbe5a33890f30bd25afc41e010) Thanks [@jwahdatehagh](https://github.com/jwahdatehagh)! - Reject invalid timestamps during parsing and verification, including on restored or modified messages. Verify the same message text across signature backends. Thanks to SCVSoft for reporting the timestamp validation issue.
+
+- Updated dependencies [[`b95a607`](https://github.com/signinwithethereum/siwe/commit/b95a607a1fb1c5dbe5a33890f30bd25afc41e010)]:
+  - @signinwithethereum/siwe-parser@4.2.2
+
 ## 4.2.1
 
 ### Patch Changes
