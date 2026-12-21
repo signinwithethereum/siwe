@@ -100,6 +100,35 @@ test('rejects differences between the time fields and the prepared text', async 
   await expectTimeError(msg)
 })
 
+test.each([
+  [{ notBefore: '2024-02-29T13:00:00Z' }, SiweErrorType.NOT_YET_VALID_MESSAGE],
+  [{ expirationTime: fields.issuedAt }, SiweErrorType.EXPIRED_MESSAGE],
+  [{ nonce: '87654321' }, SiweErrorType.NONCE_MISMATCH],
+  [{ domain: 'other.example' }, SiweErrorType.DOMAIN_MISMATCH],
+] as const)(
+  'checks the serialized values when prepareMessage changes %j',
+  async (changes, type) => {
+    const msg = new SiweMessage(fields)
+    vi.spyOn(msg, 'prepareMessage').mockImplementation(() => {
+      Object.assign(msg, changes)
+      return msg.toMessage()
+    })
+    const config = {
+      verifyMessage: vi.fn(),
+      hashMessage: vi.fn(),
+      getAddress: vi.fn(),
+      checkContractWalletSignature: vi.fn(),
+    }
+    const verificationFallback = vi.fn()
+    await expect(
+      msg.verify(params, { config, verificationFallback }),
+    ).rejects.toMatchObject({ type })
+    expect(config.verifyMessage).not.toHaveBeenCalled()
+    expect(config.checkContractWalletSignature).not.toHaveBeenCalled()
+    expect(verificationFallback).not.toHaveBeenCalled()
+  },
+)
+
 test.each(['nonce', 'domain', 'resources'])(
   'rejects a mismatched %s in the prepared text',
   async (field) => {

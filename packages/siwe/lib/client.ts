@@ -62,11 +62,9 @@ function before(a: Timestamp, b: Timestamp): boolean {
   return a.remainder.padEnd(width, '0') < b.remainder.padEnd(width, '0')
 }
 
-function checkTimes(message: SiweMessage, time: string | undefined): void {
-  const now = parseTimestamp(
-    'time',
-    time === undefined ? new Date().toISOString() : time,
-  )
+function parseMessageTimes(
+  message: Pick<SiweMessage, 'issuedAt' | 'expirationTime' | 'notBefore'>,
+) {
   parseTimestamp('issuedAt', message.issuedAt)
   const expires =
     message.expirationTime === undefined
@@ -76,6 +74,29 @@ function checkTimes(message: SiweMessage, time: string | undefined): void {
     message.notBefore === undefined
       ? undefined
       : parseTimestamp('notBefore', message.notBefore)
+
+  return { expires, start }
+}
+
+function parseForVerification(
+  message: SiweMessage,
+  text: string,
+): ParsedMessage {
+  try {
+    return new ParsedMessage(text)
+  } catch (error) {
+    // Preserve INVALID_TIME_FORMAT when a malformed timestamp prevents parsing.
+    parseMessageTimes(message)
+    throw error
+  }
+}
+
+function checkTimes(message: ParsedMessage, time: string | undefined): void {
+  const now = parseTimestamp(
+    'time',
+    time === undefined ? new Date().toISOString() : time,
+  )
+  const { expires, start } = parseMessageTimes(message)
 
   if (expires && !before(now, expires)) {
     throw new SiweError(
@@ -492,84 +513,13 @@ export class SiweMessage {
       }
     }
 
-    /** Scheme for domain binding */
-    if (scheme !== undefined && scheme !== this.scheme) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(
-          SiweErrorType.SCHEME_MISMATCH,
-          scheme,
-          this.scheme,
-        ),
-      })
-    }
-
-    /** Domain binding */
-    if (domain !== undefined && domain !== this.domain) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(
-          SiweErrorType.DOMAIN_MISMATCH,
-          domain,
-          this.domain,
-        ),
-      })
-    }
-
-    /** Nonce binding */
-    if (nonce !== undefined && nonce !== this.nonce) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(SiweErrorType.NONCE_MISMATCH, nonce, this.nonce),
-      })
-    }
-
-    /** URI binding */
-    if (uri !== undefined && uri !== this.uri) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(SiweErrorType.URI_MISMATCH, uri, this.uri),
-      })
-    }
-
-    /** Chain binding */
-    if (chainId != null && chainId !== this.chainId) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(
-          SiweErrorType.CHAIN_ID_MISMATCH,
-          String(chainId),
-          String(this.chainId),
-        ),
-      })
-    }
-
-    /** Request ID binding */
-    if (requestId !== undefined && requestId !== this.requestId) {
-      return fail({
-        success: false,
-        data: this,
-        error: new SiweError(
-          SiweErrorType.REQUEST_ID_MISMATCH,
-          requestId,
-          this.requestId,
-        ),
-      })
-    }
-
-    // Instances can be restored or changed after construction. Validate before
-    // either signature backend or a caller-provided fallback sees the message.
+    // Bind all checks to the exact text that the signature adapters will see.
+    // Custom serializers may update fields as they prepare the message.
     let EIP4361Message: string
     let parsed: ParsedMessage
     try {
-      checkTimes(this, time)
       EIP4361Message = this.prepareMessage()
-      parsed = new ParsedMessage(EIP4361Message)
+      parsed = parseForVerification(this, EIP4361Message)
       const mismatch = fieldMismatch(this, parsed)
       if (mismatch) throw mismatch
     } catch (e) {
@@ -577,6 +527,86 @@ export class SiweMessage {
         success: false,
         data: this,
         error: wrapError(e, SiweErrorType.MALFORMED_MESSAGE),
+      })
+    }
+
+    /** Scheme for domain binding */
+    if (scheme !== undefined && scheme !== parsed.scheme) {
+      return fail({
+        success: false,
+        data: this,
+        error: new SiweError(
+          SiweErrorType.SCHEME_MISMATCH,
+          scheme,
+          parsed.scheme,
+        ),
+      })
+    }
+
+    /** Domain binding */
+    if (domain !== undefined && domain !== parsed.domain) {
+      return fail({
+        success: false,
+        data: this,
+        error: new SiweError(
+          SiweErrorType.DOMAIN_MISMATCH,
+          domain,
+          parsed.domain,
+        ),
+      })
+    }
+
+    /** Nonce binding */
+    if (nonce !== undefined && nonce !== parsed.nonce) {
+      return fail({
+        success: false,
+        data: this,
+        error: new SiweError(SiweErrorType.NONCE_MISMATCH, nonce, parsed.nonce),
+      })
+    }
+
+    /** URI binding */
+    if (uri !== undefined && uri !== parsed.uri) {
+      return fail({
+        success: false,
+        data: this,
+        error: new SiweError(SiweErrorType.URI_MISMATCH, uri, parsed.uri),
+      })
+    }
+
+    /** Chain binding */
+    if (chainId != null && chainId !== parsed.chainId) {
+      return fail({
+        success: false,
+        data: this,
+        error: new SiweError(
+          SiweErrorType.CHAIN_ID_MISMATCH,
+          String(chainId),
+          String(parsed.chainId),
+        ),
+      })
+    }
+
+    /** Request ID binding */
+    if (requestId !== undefined && requestId !== parsed.requestId) {
+      return fail({
+        success: false,
+        data: this,
+        error: new SiweError(
+          SiweErrorType.REQUEST_ID_MISMATCH,
+          requestId,
+          parsed.requestId,
+        ),
+      })
+    }
+
+    try {
+      checkTimes(parsed, time)
+    } catch (e) {
+      return fail({
+        success: false,
+        data: this,
+        error: wrapError(e, SiweErrorType.INVALID_TIME_FORMAT),
       })
     }
 
