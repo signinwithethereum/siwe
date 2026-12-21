@@ -2,6 +2,8 @@
 
 A parser for [EIP-4361: Sign in with Ethereum](https://eips.ethereum.org/EIPS/eip-4361) messages, using an ABNF grammar for strict specification compliance.
 
+[Report a security vulnerability privately](https://github.com/signinwithethereum/siwe/blob/main/SECURITY.md).
+
 ## Installation
 
 ```bash
