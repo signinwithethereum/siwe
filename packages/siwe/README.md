@@ -4,6 +4,8 @@ TypeScript implementation of [Sign in with Ethereum](https://eips.ethereum.org/E
 
 Works with **viem** or **ethers** (v5/v6).
 
+[Report a security vulnerability privately](https://github.com/signinwithethereum/siwe/blob/main/SECURITY.md).
+
 ## Why this package?
 
 Smart account verification is tricky to get right. This package handles ERC-1271 (smart contract wallets) and EIP-6492 (pre-deployed wallets) automatically alongside standard EOA recovery, so `verify()` works for every type of Ethereum account without extra code: EOAs, multisigs, and smart wallets.
